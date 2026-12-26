@@ -2,16 +2,26 @@ USE Inspire11_Phase1;
 GO
 
 CREATE OR ALTER PROCEDURE Staging.usp_FullLoad_Superstore
+    @SourceSchema NVARCHAR(128) = N'Landing',
+    @SourceTable  NVARCHAR(128) = N'Superstore',
+    @TargetSchema NVARCHAR(128) = N'Staging',
+    @TargetTable  NVARCHAR(128) = N'Superstore'
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    -- 1. Wipe Staging clean so re-running never creates duplicate rows
-    TRUNCATE TABLE Staging.Superstore;
+    DECLARE @SourceQuoted NVARCHAR(520) = QUOTENAME(@SourceSchema) + N'.' + QUOTENAME(@SourceTable);
+    DECLARE @TargetQuoted NVARCHAR(520) = QUOTENAME(@TargetSchema) + N'.' + QUOTENAME(@TargetTable);
+    DECLARE @SQL          NVARCHAR(MAX);
 
-    -- 2. Copy all rows fresh from Landing into Staging
-    INSERT INTO Staging.Superstore
-    SELECT *
-    FROM Landing.Superstore;
+    IF @SourceQuoted IS NULL OR @TargetQuoted IS NULL
+        THROW 50001, N'Source and target schema/table names cannot be NULL.', 1;
+
+    SET @SQL =
+        N'TRUNCATE TABLE ' + @TargetQuoted + N'; ' +
+        N'INSERT INTO ' + @TargetQuoted +
+        N' SELECT * FROM ' + @SourceQuoted + N';';
+
+    EXEC sys.sp_executesql @SQL;
 END;
 GO
