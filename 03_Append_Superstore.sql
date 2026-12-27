@@ -2,6 +2,10 @@ USE Inspire11_Phase1;
 GO
 
 CREATE OR ALTER PROCEDURE Staging.usp_Append_Superstore
+    @SourceSchema NVARCHAR(128) = N'Landing',
+    @SourceTable  NVARCHAR(128) = N'Superstore',
+    @TargetSchema NVARCHAR(128) = N'Staging',
+    @TargetTable  NVARCHAR(128) = N'Superstore'
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -12,27 +16,38 @@ BEGIN
                                     OBJECT_SCHEMA_NAME(@@PROCID) + N'.' + OBJECT_NAME(@@PROCID),
                                     N'Staging.usp_Append_Superstore'
                                 ), 100);
-    DECLARE @SourceName   NVARCHAR(100) = N'Landing.Superstore';
-    DECLARE @TargetName   NVARCHAR(100) = N'Staging.Superstore';
+    DECLARE @SourceName   NVARCHAR(100) = LEFT(@SourceSchema + N'.' + @SourceTable, 100);
+    DECLARE @TargetName   NVARCHAR(100) = LEFT(@TargetSchema + N'.' + @TargetTable, 100);
+    DECLARE @SourceQuoted NVARCHAR(520) = QUOTENAME(@SourceSchema) + N'.' + QUOTENAME(@SourceTable);
+    DECLARE @TargetQuoted NVARCHAR(520) = QUOTENAME(@TargetSchema) + N'.' + QUOTENAME(@TargetTable);
+    DECLARE @SQL          NVARCHAR(MAX);
     DECLARE @RowsAffected INT = 0;
 
     BEGIN TRY
+        IF @SourceQuoted IS NULL OR @TargetQuoted IS NULL
+            THROW 50001, N'Source and target schema/table names cannot be NULL.', 1;
+
+        SET @SQL =
+            CAST(N'INSERT INTO ' AS NVARCHAR(MAX)) + @TargetQuoted + N' ( ' +
+            N'    Row_ID, Order_ID, Order_Date, Ship_Date, Ship_Mode, ' +
+            N'    Customer_ID, Customer_Name, Segment, Country, City, ' +
+            N'    State, Postal_Code, Region, Product_ID, Category, ' +
+            N'    Sub_Category, Product_Name, Sales, Quantity, Discount, Profit ' +
+            N') ' +
+            N'SELECT ' +
+            N'    Row_ID, Order_ID, Order_Date, Ship_Date, Ship_Mode, ' +
+            N'    Customer_ID, Customer_Name, Segment, Country, City, ' +
+            N'    State, Postal_Code, Region, Product_ID, Category, ' +
+            N'    Sub_Category, Product_Name, Sales, Quantity, Discount, Profit ' +
+            N'FROM ' + @SourceQuoted + N'; ' +
+            N'SET @RowCountOut = @@ROWCOUNT;';
+
         BEGIN TRANSACTION;
 
-        INSERT INTO Staging.Superstore (
-            Row_ID, Order_ID, Order_Date, Ship_Date, Ship_Mode,
-            Customer_ID, Customer_Name, Segment, Country, City,
-            State, Postal_Code, Region, Product_ID, Category,
-            Sub_Category, Product_Name, Sales, Quantity, Discount, Profit
-        )
-        SELECT
-            Row_ID, Order_ID, Order_Date, Ship_Date, Ship_Mode,
-            Customer_ID, Customer_Name, Segment, Country, City,
-            State, Postal_Code, Region, Product_ID, Category,
-            Sub_Category, Product_Name, Sales, Quantity, Discount, Profit
-        FROM Landing.Superstore;
-
-        SET @RowsAffected = @@ROWCOUNT;
+        EXEC sys.sp_executesql
+            @stmt        = @SQL,
+            @params      = N'@RowCountOut INT OUTPUT',
+            @RowCountOut = @RowsAffected OUTPUT;
 
         COMMIT TRANSACTION;
 
